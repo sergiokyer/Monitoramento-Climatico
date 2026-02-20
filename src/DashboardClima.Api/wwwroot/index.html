@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ClimaTrack - Monitoramento</title>
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- PALETA DE CORES (VERMELHO) --- */
+        :root {
+            --primary-red: #e74c3c;       /* Vermelho principal */
+            --dark-red: #c0392b;          /* Vermelho mais escuro para texto/hover */
+            --light-red-bg: #fdeaea;      /* Fundo vermelho bem clarinho */
+            --bg-color: #f8f9fa;          /* Fundo cinza claro da página */
+            --text-color: #2c3e50;        /* Cor de texto principal */
+        }
+
+        * { box-sizing: border-box; }
+        
+        body { 
+            font-family: 'Montserrat', sans-serif; /* Aplicando a nova fonte */
+            background: var(--bg-color); 
+            margin: 0; 
+            padding: 20px; 
+            color: var(--text-color); 
+        }
+        
+        .container { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 25px; }
+        
+        /* Cabeçalho mais detalhado com sombra */
+        .header { 
+            background: white;
+            padding: 20px 30px;
+            border-radius: 12px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+            border-bottom: 3px solid var(--primary-red);
+        }
+        .header h2 { margin: 0; font-weight: 700; color: var(--dark-red); }
+        .header p { margin: 5px 0 0 0; color: #7f8c8d; font-size: 0.9em; }
+
+        /* Estilo geral dos Cards */
+        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.04); border: 1px solid #eee;}
+        
+        /* Filtros */
+        .filtros { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-end; }
+        .filter-group { display: flex; flex-direction: column; gap: 5px; }
+        .filter-group label { font-weight: 600; font-size: 0.9em; color: #555; }
+        .filtros input, .filtros button { padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; }
+        .filtros button { 
+            background: var(--primary-red); 
+            color: white; 
+            cursor: pointer; 
+            border: none; 
+            font-weight: 600; 
+            transition: background 0.3s ease;
+            padding-left: 25px; padding-right: 25px;
+        }
+        .filtros button:hover { background: var(--dark-red); box-shadow: 0 2px 5px rgba(231, 76, 60, 0.3); }
+
+        /* Grid de Estatísticas */
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+        .stat-box { 
+            background: var(--light-red-bg); /* Fundo avermelhado */
+            padding: 20px; 
+            border-radius: 12px; 
+            border-left: 5px solid var(--primary-red); /* Borda vermelha lateral */
+            transition: transform 0.2s;
+        }
+        .stat-box:hover { transform: translateY(-3px); }
+        .stat-box h3 { margin: 0 0 15px 0; font-size: 14px; text-transform: uppercase; letter-spacing: 1px; color: #777; }
+        .stat-box .valor { margin: 0; font-size: 32px; font-weight: 700; color: var(--dark-red); }
+        .stat-box .detalhe { margin-top: 10px; font-size: 12px; color: #999; font-style: italic;}
+
+        /* Área do Gráfico */
+        .chart-title { font-weight: 700; color: #555; margin-bottom: 20px; display: block;}
+        .chart-container { position: relative; height: 450px; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <h2>Monitoramento Climático</h2>
+            <p>Capital monitorada: <strong>Curitiba/PR</strong> | Fonte de dados: OpenWeather API</p>
+        </div>
+
+        <div class="card filtros">
+            <div class="filter-group">
+                <label for="dataInicio">Início do Período:</label>
+                <input type="datetime-local" id="dataInicio">
+            </div>
+            <div class="filter-group">
+                <label for="dataFim">Fim do Período:</label>
+                <input type="datetime-local" id="dataFim">
+            </div>
+            <button onclick="carregarDados()">Aplicar Filtros</button>
+        </div>
+
+        <div class="stats-grid">
+            <div class="stat-box">
+                <h3>Temperatura Média</h3>
+                <p class="valor"><span id="media">--</span> °C</p>
+                <p class="detalhe">Baseado no período selecionado</p>
+            </div>
+            <div class="stat-box">
+                <h3>Máxima Registrada</h3>
+                <p class="valor"><span id="maxima">--</span> °C</p>
+                <p class="detalhe">Pico de calor no período</p>
+            </div>
+            <div class="stat-box">
+                <h3>Mínima Registrada</h3>
+                <p class="valor"><span id="minima">--</span> °C</p>
+                <p class="detalhe">Pico de frio no período</p>
+            </div>
+        </div>
+
+        <div class="card">
+            <span class="chart-title">Evolução da Temperatura Temporal</span>
+            <div class="chart-container">
+                <canvas id="meuGrafico"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let grafico;
+
+        async function carregarDados() {
+            const inicio = document.getElementById('dataInicio').value;
+            const fim = document.getElementById('dataFim').value;
+            // Garante que a porta é a 5181 que você está usando
+            let url = 'http://localhost:5181/api/clima';
+            
+            const params = new URLSearchParams();
+            if(inicio) params.append('dataInicial', inicio);
+            if(fim) params.append('dataFinal', fim);
+            
+            if(params.toString()) {
+                url += '?' + params.toString();
+            }
+
+            try {
+                const resposta = await fetch(url);
+                const dados = await resposta.json();
+
+                if (dados.mensagem) {
+                    // Se não houver dados, limpa o gráfico e mostra o alerta
+                    if(grafico) grafico.destroy();
+                    document.getElementById('media').innerText = "--";
+                    document.getElementById('maxima').innerText = "--";
+                    document.getElementById('minima').innerText = "--";
+                    alert(dados.mensagem);
+                    return;
+                }
+
+                document.getElementById('media').innerText = dados.media;
+                document.getElementById('maxima').innerText = dados.maxima;
+                document.getElementById('minima').innerText = dados.minima;
+
+                renderizarGrafico(dados.historico);
+            } catch (erro) {
+                console.error("Erro na comunicação com a API:", erro);
+                alert("Não foi possível comunicar com o servidor. Verifique se o backend está rodando.");
+            }
+        }
+
+        function renderizarGrafico(historico) {
+            const ctx = document.getElementById('meuGrafico').getContext('2d');
+            
+            // Formatação da hora para ficar mais limpa no eixo X
+            const labels = historico.map(h => {
+                const data = new Date(h.dataRegistro);
+                return data.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            });
+            
+            const temperaturas = historico.map(h => h.temperatura);
+
+            if (grafico) grafico.destroy();
+
+            grafico = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Temperatura (°C)',
+                        data: temperaturas,
+                        // --- CONFIGURAÇÃO DAS CORES VERMELHAS NO GRÁFICO ---
+                        borderColor: '#e74c3c',           // Linha vermelha vibrante
+                        backgroundColor: 'rgba(231, 76, 60, 0.2)', // Preenchimento vermelho transparente
+                        pointBackgroundColor: '#c0392b',  // Pontos em vermelho mais escuro
+                        borderWidth: 3,
+                        fill: true,
+                        tension: 0.4 // Curva suave
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top' },
+                        tooltip: {
+                            backgroundColor: '#c0392b', // Tooltip vermelho
+                            titleFont: { family: 'Montserrat' },
+                            bodyFont: { family: 'Montserrat' }
+                        }
+                    },
+                    scales: {
+                        y: { 
+                            beginAtZero: false,
+                            grid: { color: '#eee' } // Grid mais suave
+                        },
+                        x: {
+                            grid: { display: false } // Remove grid vertical para limpar o visual
+                        }
+                    }
+                }
+            });
+        }
+
+        // Carrega inicialmente
+        carregarDados();
+    </script>
+
+</body>
+</html>
